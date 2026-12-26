@@ -1,0 +1,84 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Nusantara-Zaman-Kerajaan-source.zip'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Validate and export Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore Godot project from source archive
+        shell: bash
+        run: |
+          test -f Nusantara-Zaman-Kerajaan-source.zip || {
+            echo "::error::Upload Nusantara-Zaman-Kerajaan-source.zip to the repository root first."
+            exit 1
+          }
+          mkdir -p game
+          unzip -oq Nusantara-Zaman-Kerajaan-source.zip -d game
+          test -f game/project.godot || {
+            echo "::error::project.godot was not found after extracting the source archive."
+            exit 1
+          }
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Generate synthesized audio and run static checks
+        working-directory: game
+        run: |
+          python3 -m pip install numpy
+          python3 tools/make_audio.py
+          python3 tools/check.py
+          python3 tools/audit.py
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android build packages
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "cmdline-tools;latest" \
+            "ndk;23.2.8568313" \
+            "cmake;3.10.2.4988404"
+
+      - name: Export APK with Godot 4.4.1
+        uses: firebelley/godot-export@v8.0.0
+        with:
+          godot_executable_download_url: https://downloads.tuxfamily.org/godotengine/4.4.1/Godot_v4.4.1-stable_linux.x86_64.zip
+          godot_export_templates_download_url: https://downloads.tuxfamily.org/godotengine/4.4.1/Godot_v4.4.1-stable_export_templates.tpz
+          relative_project_path: game/
+          export_debug: true
+          use_preset_export_path: true
+          presets_to_export: Android
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nusantara-Zaman-Kerajaan-Android-APK
+          path: game/build/nusantara.apk
+          if-no-files-found: error
+          retention-days: 14
