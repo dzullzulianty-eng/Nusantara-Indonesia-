@@ -116,12 +116,13 @@ jobs:
           use_preset_export_path: true
           presets_to_export: Android
           verbose: true
+          cache: true
 
       - name: Verify APK file
         shell: bash
         run: |
           set -euo pipefail
-          APK="game/build/nusantara.apk"
+          APK="game/build/Android/nusantara.apk"
           if [ ! -s "$APK" ]; then
             echo "::error::Godot export finished without creating $APK."
             find game -maxdepth 4 -type f -iname '*.apk' -print || true
@@ -134,6 +135,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Nusantara-Zaman-Kerajaan-Android-APK
-          path: game/build/nusantara.apk
+          path: game/build/Android/nusantara.apk
           if-no-files-found: error
           retention-days: 14
