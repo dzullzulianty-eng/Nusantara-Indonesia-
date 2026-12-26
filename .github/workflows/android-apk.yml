@@ -4,46 +4,65 @@ on:
   push:
     branches: [main]
     paths:
-      - 'Nusantara-Zaman-Kerajaan-source.zip'
+      - '.github/source-parts/**'
+      - '.github/workflows/android-apk.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: nusantara-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
-    name: Validate and export Android APK
-    runs-on: ubuntu-latest
+  validate-and-export:
+    name: Validate Godot project and export Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Restore Godot project from source archive
+      - name: Rebuild source archive from repository parts
         shell: bash
         run: |
-          test -f Nusantara-Zaman-Kerajaan-source.zip || {
-            echo "::error::Upload Nusantara-Zaman-Kerajaan-source.zip to the repository root first."
+          set -euo pipefail
+          shopt -s nullglob
+          parts=(.github/source-parts/part-*.b64)
+          if [ "${#parts[@]}" -ne 6 ]; then
+            echo "::error::Expected 6 source archive parts, found ${#parts[@]}."
             exit 1
-          }
+          fi
+          cat "${parts[@]}" > /tmp/nusantara-source.tar.xz.b64
+          actual_size=$(wc -c < /tmp/nusantara-source.tar.xz.b64 | tr -d ' ')
+          if [ "$actual_size" -ne 60088 ]; then
+            echo "::error::Source archive base64 length mismatch: $actual_size (expected 60088)."
+            exit 1
+          fi
+          base64 --decode /tmp/nusantara-source.tar.xz.b64 > /tmp/nusantara-source.tar.xz
+          xz --test /tmp/nusantara-source.tar.xz
+          tar -tJf /tmp/nusantara-source.tar.xz > /tmp/nusantara-source-files.txt
+          grep -Eq '(^|/)project\.godot$' /tmp/nusantara-source-files.txt
           mkdir -p game
-          unzip -oq Nusantara-Zaman-Kerajaan-source.zip -d game
-          test -f game/project.godot || {
-            echo "::error::project.godot was not found after extracting the source archive."
-            exit 1
-          }
+          tar -xJf /tmp/nusantara-source.tar.xz -C game
+          test -s game/project.godot
+          echo "Source archive valid; extracted $(wc -l < /tmp/nusantara-source-files.txt) entries."
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.x'
+          python-version: '3.12'
 
-      - name: Generate synthesized audio and run static checks
+      - name: Generate audio assets and run static checks
         working-directory: game
+        shell: bash
         run: |
-          python3 -m pip install numpy
-          python3 tools/make_audio.py
-          python3 tools/check.py
-          python3 tools/audit.py
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check numpy
+          python tools/make_audio.py
+          python tools/check.py
+          python tools/audit.py
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -54,8 +73,11 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android build packages
+      - name: Install Android SDK packages and accept licenses
+        shell: bash
         run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
           sdkmanager --sdk_root="${ANDROID_HOME}" --install \
             "platform-tools" \
             "platforms;android-34" \
@@ -64,22 +86,27 @@ jobs:
             "ndk;23.2.8568313" \
             "cmake;3.10.2.4988404"
 
-      - name: Create Android debug keystore
+      - name: Create temporary Android debug keystore
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p "$HOME/.android"
           keytool -genkeypair -noprompt \
             -keystore "$HOME/.android/debug.keystore" \
             -storepass android \
             -alias androiddebugkey \
             -keypass android \
-            -keyalg RSA -keysize 2048 -validity 10000 \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+          {
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
+          } >> "$GITHUB_ENV"
 
-      - name: Export APK with Godot 4.4.1
+      - name: Export Android APK with Godot 4.4.1
         uses: firebelley/godot-export@v8.0.0
         with:
           godot_executable_download_url: https://downloads.tuxfamily.org/godotengine/4.4.1/Godot_v4.4.1-stable_linux.x86_64.zip
@@ -88,18 +115,22 @@ jobs:
           export_debug: true
           use_preset_export_path: true
           presets_to_export: Android
+          verbose: true
 
-      - name: Verify APK output
+      - name: Verify APK file
         shell: bash
         run: |
-          test -s game/build/nusantara.apk || {
-            echo "::error::APK output missing or empty."
+          set -euo pipefail
+          APK="game/build/nusantara.apk"
+          if [ ! -s "$APK" ]; then
+            echo "::error::Godot export finished without creating $APK."
+            find game -maxdepth 4 -type f -iname '*.apk' -print || true
             exit 1
-          }
-          file game/build/nusantara.apk
-          ls -lh game/build/nusantara.apk
+          fi
+          file "$APK"
+          ls -lh "$APK"
 
-      - name: Upload debug APK
+      - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
           name: Nusantara-Zaman-Kerajaan-Android-APK

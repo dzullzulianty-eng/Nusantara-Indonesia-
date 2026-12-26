@@ -2,28 +2,22 @@
 
 Game strategi real-time (RTS) bertema kerajaan Nusantara, dibuat dengan Godot 4.4.
 
-## Menambahkan source game
+## Struktur source di repository
 
-Unggah arsip **Nusantara-Zaman-Kerajaan-source.zip** ke direktori utama repository ini. Arsip harus berisi `project.godot` di tingkat teratas saat diekstrak (bukan di dalam folder tambahan).
-
-Setelah ZIP berada di repository, GitHub Actions akan mengekstraknya ke folder kerja `game/`, membuat audio sintetis, menjalankan pemeriksaan statis, lalu mencoba ekspor Android.
-
-## Menjalankan proyek secara lokal
-
-1. Instal Godot 4.4 atau lebih baru.
-2. Ekstrak arsip source.
-3. Buat audio sintetis: `python3 -m pip install numpy && python3 tools/make_audio.py`.
-4. Buka folder proyek melalui Godot Project Manager dan jalankan scene utama dengan F5.
+Source game disimpan sebagai enam bagian arsip terkompresi di `.github/source-parts/`. Workflow menyatukan bagian-bagian itu, memverifikasi arsip XZ/TAR, lalu mengekstrak proyek ke folder kerja sebelum build. Ini adalah penyimpanan sumber proyek, bukan APK.
 
 ## Build APK Android
 
-Workflow: **Actions → Build Android APK**. Workflow juga berjalan otomatis setelah arsip source ditambahkan atau diperbarui pada branch `main`.
+1. Buka tab **Actions**.
+2. Pilih **Build Android APK**.
+3. Jalankan **Run workflow** pada branch `main` bila build tidak mulai otomatis.
+4. Buka hasil run yang selesai dengan status hijau.
+5. Unduh artifact `Nusantara-Zaman-Kerajaan-Android-APK`.
 
-Jika ekspor berhasil, unduh artifact **Nusantara-Zaman-Kerajaan-Android-APK** dari halaman workflow run. APK yang dihasilkan adalah APK debug untuk pengujian.
+APK yang dihasilkan adalah APK debug untuk uji instalasi, bukan rilis Play Store.
 
-## Pemeriksaan dan batasan
+## Pemeriksaan otomatis
 
-- Pemeriksaan statis: `python3 tools/check.py`.
-- Audit keseimbangan: `python3 tools/audit.py`.
-- Audio WAV dibuat oleh `tools/make_audio.py` saat proses build.
-- Audit statis bukan pengganti pengujian runtime Godot dan uji instalasi di perangkat Android.
+Workflow memakai Godot 4.4.1, Java 17, Android SDK Platform 34, NDK 23.2.8568313, dan CMake 3.10.2.4988404. Sebelum ekspor, workflow membuat audio WAV, menjalankan pemeriksaan statis, dan mengaudit keseimbangan faksi.
+
+Pemeriksaan statis bukan pengganti uji runtime dan uji instalasi pada perangkat Android.
