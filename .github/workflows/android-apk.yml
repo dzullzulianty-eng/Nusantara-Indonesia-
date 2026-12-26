@@ -56,13 +56,28 @@ jobs:
 
       - name: Install Android build packages
         run: |
-          sdkmanager --install \
+          sdkmanager --sdk_root="${ANDROID_HOME}" --install \
             "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0" \
             "cmdline-tools;latest" \
             "ndk;23.2.8568313" \
             "cmake;3.10.2.4988404"
+
+      - name: Create Android debug keystore
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair -noprompt \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
 
       - name: Export APK with Godot 4.4.1
         uses: firebelley/godot-export@v8.0.0
@@ -73,6 +88,16 @@ jobs:
           export_debug: true
           use_preset_export_path: true
           presets_to_export: Android
+
+      - name: Verify APK output
+        shell: bash
+        run: |
+          test -s game/build/nusantara.apk || {
+            echo "::error::APK output missing or empty."
+            exit 1
+          }
+          file game/build/nusantara.apk
+          ls -lh game/build/nusantara.apk
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
